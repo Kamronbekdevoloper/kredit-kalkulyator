@@ -6,6 +6,8 @@
 <title>Kredit kalkulyatori</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="hisob.js"></script>
+<script src="mahsulot.js"></script>
+<script src="mahsulotlar.js"></script>
 <style>
   :root {
     --bg: var(--tg-theme-bg-color, #ffffff);
@@ -23,8 +25,15 @@
   label { display: block; font-size: 14px; color: var(--hint); margin: 12px 0 4px; }
   input, select { width: 100%; padding: 12px; font-size: 17px; border: 0; border-radius: 10px;
                   background: var(--card); color: var(--text); }
+  input[type=range] { padding: 0; margin: 10px 0 0; background: none; accent-color: var(--accent); }
   .row { display: flex; gap: 10px; }
   .row > div { flex: 1; }
+  .hint { color: var(--hint); font-size: 13px; margin: 4px 0 0; }
+  .hint:empty { display: none; }
+  .info { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-top: 8px; font-size: 14px; }
+  .info b { display: block; margin-bottom: 4px; }
+  .info div { margin-top: 2px; }
+  .info a { color: var(--accent); }
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
   .card { background: var(--card); border-radius: 12px; padding: 12px; }
   .card b { display: block; font-size: 18px; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -42,11 +51,28 @@
 <body>
 <h1 data-t="title">Kredit kalkulyatori</h1>
 
+<label for="kind" data-t="kind">Kredit turi (ixtiyoriy)</label>
+<select id="kind"><option value="" data-t="kindAny">Tanlanmagan: o'zim kiritaman</option></select>
+<div id="productBox" hidden>
+  <label for="product" data-t="product">Bank va mahsulot</label>
+  <select id="product"><option value="" data-t="own">O'zim kiritaman</option></select>
+  <div id="info" class="info" hidden></div>
+</div>
+
 <label for="amount" data-t="amount">Kredit summasi, so'm</label>
 <input id="amount" inputmode="numeric" placeholder="10 000 000">
+<input id="amountRange" type="range" hidden aria-labelledby="amount">
+<p class="hint" id="amountHint"></p>
 <div class="row">
   <div><label for="rate" data-t="rate">Yillik foiz, %</label><input id="rate" inputmode="decimal" placeholder="28"></div>
   <div><label for="months" data-t="months">Muddat, oy</label><input id="months" inputmode="numeric" placeholder="12"></div>
+</div>
+<input id="monthsRange" type="range" hidden aria-labelledby="months">
+<p class="hint" id="rateHint"></p>
+<div id="downBox" hidden>
+  <label for="down" data-t="down">Boshlang'ich to'lov</label>
+  <select id="down"></select>
+  <p class="hint" id="downHint"></p>
 </div>
 <label for="method" data-t="method">To'lash usuli</label>
 <select id="method">
@@ -71,12 +97,32 @@ const TEXT = {
     insurance: "Страховка и комиссии (удерживаются из кредита), сум",
     note: "Примерный расчёт: считается, что платежи вносятся вовремя каждый месяц. Точные цифры в графике платежей " +
           "договора. Чтобы проверить договор, отправьте его боту.",
+    kind: "Вид кредита (необязательно)", kindAny: "Не выбран: введу сам", product: "Банк и продукт",
+    own: "Введу сам", down: "Первоначальный взнос",
     first: "Ежемесячный платёж", firstDiff: "Первый платёж", interest: "Проценты за весь срок",
     overpay: "Переплата", total: "Всего вернёте", cost: "Полная стоимость (годовых)",
     share: "За первый год проценты и страховка составят {}% от суммы кредита. По закону проценты, комиссии и штрафы " +
            "за год не могут превышать 50% суммы кредита.",
     schedule: "График платежей", date: "Дата", payment: "Платёж", principal: "Долг", interestCol: "Проценты",
     rest: "Остаток", currency: "сум", invalid: "Заполните сумму, ставку и срок.",
+    kinds: { mikro: "Микрозайм", istemol: "Потребительский кредит", avto: "Автокредит", ipoteka: "Ипотечный кредит",
+             talim: "Образовательный кредит", overdraft: "Овердрафт" },
+    infoRate: "Ставка", infoAmount: "Сумма", infoTerm: "Срок", infoDown: "Первоначальный взнос",
+    infoGrace: "Льготный период", link: "Страница банка",
+    source: "Данные с сайта depozit.uz ({}). Условия могли измениться: точную ставку и сумму уточните в банке.",
+    maxAmount: "В этом продукте до {}.", overAmount: "⚠️ В этом продукте сумма не больше {}.",
+    maxMonths: "Срок до {}.", overMonths: "⚠️ В этом продукте срок не больше {}.",
+    fromTable: "Ставка из таблицы банка: срок до {}{}.", tableDown: ", первоначальный взнос от {}%",
+    fixedRate: "Ставка продукта.",
+    noRate: "Для этого срока и взноса ставки в таблице нет. Узнайте ставку в банке и введите сами.",
+    conflict: "⚠️ Ставка указана по-разному: {}, в таблице {}. Уточните в банке и введите сами.",
+    conflictTable: "⚠️ Таблицу ставок не удалось прочитать точно. Уточните ставку в банке и введите сами.",
+    range: "⚠️ Ставка «{}»: банк определит её для вас. Расчёт по {}% из таблицы.",
+    downNone: "не требуется", downAtLeast: "от {}%",
+    price: "При взносе {}% цена покупки {}: из них {} платите сами.",
+    grace: "Льготный период в расчёте не учтён.", rateUnknown: "ставка ?",
+    years: n => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "года" : "лет"),  // "до 1 года", "не больше 5 лет"
+    monthsN: n => n + " мес.",
   },
 };
 const UZ = {
@@ -86,30 +132,146 @@ const UZ = {
          "jarimalar yiliga kredit summasining 50% idan oshmasligi kerak.",
   schedule: "To'lov grafigi", date: "Sana", payment: "To'lov", principal: "Asosiy qarz", interestCol: "Foiz",
   rest: "Qoldiq", currency: "so'm", invalid: "Summa, foiz va muddatni kiriting.",
+  kinds: {},
+  infoRate: "Foiz", infoAmount: "Summa", infoTerm: "Muddat", infoDown: "Boshlang'ich to'lov",
+  infoGrace: "Imtiyozli davr", link: "Bank sahifasi",
+  source: "Ma'lumot depozit.uz saytidan olingan ({}). Shartlar o'zgargan bo'lishi mumkin: aniq foiz va summani " +
+          "bankdan so'rang.",
+  maxAmount: "Bu mahsulotda {}gacha.", overAmount: "⚠️ Bu mahsulotda summa {}dan oshmaydi.",
+  maxMonths: "Muddat {}gacha.", overMonths: "⚠️ Bu mahsulotda muddat {}dan oshmaydi.",
+  fromTable: "Foiz bank jadvalidan: {}gacha{}.", tableDown: ", boshlang'ich to'lov kamida {}%",
+  fixedRate: "Mahsulot foizi.",
+  noRate: "Bu muddat va boshlang'ich to'lov uchun jadvalda foiz yo'q. Foizni bankdan so'rab, o'zingiz kiriting.",
+  conflict: "⚠️ Foiz ikki xil yozilgan: {}, jadvalda {}. Foizni bankdan aniqlang va o'zingiz kiriting.",
+  conflictTable: "⚠️ Foiz jadvalini aniq o'qib bo'lmadi. Foizni bankdan aniqlang va o'zingiz kiriting.",
+  range: "⚠️ Foiz «{}»: uni bank sizga qarab belgilaydi. Hisob jadvaldagi {}% bilan.",
+  downNone: "talab etilmaydi", downAtLeast: "kamida {}%",
+  price: "Boshlang'ich to'lov {}% bo'lsa, xarid narxi {}: shundan {}ni o'zingiz to'laysiz.",
+  grace: "Imtiyozli davr hisobga olinmagan.", rateUnknown: "foiz ?",
+  years: n => n + " yil", monthsN: n => n + " oy",
 };
 
 const tg = window.Telegram && window.Telegram.WebApp;
 const code = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) ||
              new URLSearchParams(location.search).get("lang") || "uz";
 const lang = code.startsWith("ru") ? "ru" : "uz";
-const t = key => (TEXT[lang][key] !== undefined ? TEXT[lang][key] : UZ[key]);
+const t = (key, ...args) => {
+  let text = TEXT[lang][key] !== undefined ? TEXT[lang][key] : UZ[key];
+  for (const arg of args) text = text.replace("{}", arg);
+  return text;
+};
 document.documentElement.lang = lang;
 if (lang === "ru") document.querySelectorAll("[data-t]").forEach(el => { el.textContent = TEXT.ru[el.dataset.t]; });
 if (tg) { tg.ready(); tg.expand(); }
 
-const number = id => parseFloat(document.getElementById(id).value.replace(/\s/g, "").replace(",", ".")) || 0;
-const money = v => Math.round(v).toLocaleString("ru-RU").replace(/\u00a0/g, " ") + " " + t("currency");
+const $ = id => document.getElementById(id);
+const number = id => parseFloat($(id).value.replace(/\s/g, "").replace(",", ".")) || 0;
+const group = v => Math.round(v).toLocaleString("ru-RU").replace(/\u00a0/g, " ");
+const money = v => group(v) + " " + t("currency");
 const day = d => d.toISOString().slice(0, 10).split("-").reverse().join(".");
+const percentText = v => String(v).replace(".", ",");
+const termText = m => (m % 12 === 0 ? t("years")(m / 12) : t("monthsN")(m));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// Bank mahsulotlari (ixtiyoriy): tur, keyin mahsulot. Tanlanmasa kalkulyator avvalgidek erkin.
+const DATA = window.Mahsulotlar;
+const byId = new Map(DATA.mahsulotlar.map(p => [String(p.id), p]));
+for (const [key, name] of DATA.turlar) {
+  const count = DATA.mahsulotlar.filter(p => p.tur === key).length;
+  $("kind").add(new Option(`${t("kinds")[key] || name} (${count})`, key));
+}
+const selected = () => byId.get($("product").value) || null;
+
+function rateRange(p) {
+  if (!p.foiz.length) return t("rateUnknown");
+  const rates = p.foiz.map(([, , r]) => r);
+  const low = Math.min(...rates), high = Math.max(...rates);
+  return (low === high ? "" : percentText(low) + "–") + percentText(high) + "%";
+}
+
+function fillProducts() {
+  const select = $("product");
+  select.length = 1;  // "O'zim kiritaman" qoladi
+  for (const p of DATA.mahsulotlar.filter(p => p.tur === $("kind").value)) {
+    select.add(new Option(`${p.bank} — ${p.nom} — ${rateRange(p)}`, String(p.id)));
+  }
+  $("productBox").hidden = !$("kind").value;
+}
+
+function showInfo(p) {
+  const box = $("info");
+  box.hidden = !p;
+  if (!p) return;
+  const m = p.matn;
+  const lines = [[t("infoRate"), m.foiz], [t("infoAmount"), m.summa], [t("infoTerm"), m.muddat],
+                 [t("infoDown"), m.boshlangich], [t("infoGrace"), m.imtiyoz]]
+    .filter(([, value]) => value && value.replace(/[-\s]/g, ""))
+    .map(([name, value]) => `<div>${esc(name)}: ${esc(value)}</div>`);
+  const graceless = !m.imtiyoz || /^(mavjud emas|-+)$/i.test(m.imtiyoz.trim());
+  box.innerHTML = `<b>🏦 ${esc(p.bank)}: ${esc(p.nom)}</b>` + lines.join("") +
+    (graceless ? "" : `<div>${esc(t("grace"))}</div>`) +
+    (p.havola ? `<div><a href="${esc(p.havola)}" id="bankLink">${esc(t("link"))} ↗</a></div>` : "") +
+    `<p class="hint">${esc(t("source", day(new Date(DATA.sana + "T00:00:00Z"))))}</p>`;
+  const link = $("bankLink");
+  if (link) link.addEventListener("click", event => {
+    if (tg && tg.openLink) { event.preventDefault(); tg.openLink(p.havola); }
+  });
+}
+
+function setRange(id, max, step, value) {
+  const range = $(id);
+  range.hidden = !max;
+  if (!max) return;
+  range.min = step; range.max = max; range.step = step;
+  range.value = Math.min(Math.max(value || step, step), max);
+}
+
+// Mahsulot tanlanganda: chegaralar, boshlang'ich to'lov tanlovi, muddat chegarasi ichida, foiz jadvaldan.
+function applyProduct() {
+  const p = selected();
+  showInfo(p);
+  const downs = p ? Mahsulot.downOptions(p) : [];
+  $("down").replaceChildren(...downs.map(d => new Option(d ? t("downAtLeast", percentText(d)) : t("downNone"), d)));
+  $("downBox").hidden = !downs.length;
+  if (p && p.muddat && (!number("months") || number("months") > p.muddat)) $("months").value = p.muddat;
+  setRange("amountRange", p && p.summa, p && p.summa > 100e6 ? 1e6 : 1e5, number("amount"));
+  setRange("monthsRange", p && p.muddat, 1, number("months"));
+  if (!p) { $("amountHint").textContent = ""; $("rateHint").textContent = ""; return; }
+  $("amountHint").textContent = p.summa ? t("maxAmount", money(p.summa)) : "";
+  syncRate();
+}
+
+// Foiz faqat jadvaldan: mos qator bo'lmasa yoki foiz ikki xil yozilgan bo'lsa, maydon bo'sh qoladi.
+function syncRate() {
+  const p = selected();
+  if (!p) return;
+  const notes = [];
+  const found = p.foiz.length ? Mahsulot.rateFor(p, Math.round(number("months")) || p.muddat || 1, +$("down").value || 0) : null;
+  $("rate").value = found ? percentText(found.rate) : "";
+  if (p.ziddiyat && p.ziddiyat.sarlavha) notes.push(t("conflict", p.ziddiyat.sarlavha, p.ziddiyat.jadval));
+  else if (p.ziddiyat) notes.push(t("conflictTable"));
+  else if (!found) notes.push(t("noRate"));
+  else if (found.months === null) notes.push(t("fixedRate"));
+  else notes.push(t("fromTable", termText(found.months), found.down ? t("tableDown", percentText(found.down)) : ""));
+  if (found && p.oraliq) notes.push(t("range", p.matn.foiz, percentText(found.rate)));
+  if (p.muddat && !(found && found.months === p.muddat)) notes.push(t("maxMonths", termText(p.muddat)));  // takrorlanmasin
+  $("rateHint").textContent = notes.join(" ");
+}
 
 function render() {
   const amount = number("amount"), rate = number("rate"), months = Math.round(number("months"));
-  const method = document.getElementById("method").value, insurance = number("insurance");
-  const out = document.getElementById("result");
+  const method = $("method").value, insurance = number("insurance");
+  const p = selected(), down = +$("down").value || 0;
+  $("downHint").textContent = p && !$("downBox").hidden && down && amount > 0
+    ? t("price", percentText(down), money(amount / (1 - down / 100)), money(amount / (1 - down / 100) * down / 100)) : "";
+  const out = $("result");
   out.replaceChildren();
-  if (amount <= 0 || rate < 0 || rate > 300 || months < 1 || months > 360 || insurance >= amount) {
-    if (document.getElementById("amount").value || document.getElementById("months").value) {
-      out.innerHTML = `<p class="error">${t("invalid")}</p>`;
-    }
+  const limits = [];
+  if (p && p.summa && amount > p.summa) limits.push(t("overAmount", money(p.summa)));
+  if (p && p.muddat && months > p.muddat) limits.push(t("overMonths", termText(p.muddat)));
+  const warnings = limits.map(text => `<p class="warn">${esc(text)}</p>`).join("");
+  if (amount <= 0 || !$("rate").value.trim() || rate < 0 || rate > 300 || months < 1 || months > 360 || insurance >= amount) {
+    if ($("amount").value || $("months").value) out.innerHTML = warnings + `<p class="error">${t("invalid")}</p>`;
     return;
   }
   const now = new Date();
@@ -121,10 +283,10 @@ function render() {
     [t("total"), money(r.totalPaid)],
     [t("cost"), r.fullCost.toFixed(1) + "%"],
   ];
-  out.innerHTML = '<div class="cards">' +
+  out.innerHTML = warnings + '<div class="cards">' +
     cards.map(([name, value]) => `<div class="card"><span>${name}</span><b>${value}</b></div>`).join("") + "</div>";
   if (r.firstYearShare > 50) {
-    out.insertAdjacentHTML("beforeend", `<p class="warn">⚠️ ${t("share").replace("{}", r.firstYearShare.toFixed(0))}</p>`);
+    out.insertAdjacentHTML("beforeend", `<p class="warn">⚠️ ${t("share", r.firstYearShare.toFixed(0))}</p>`);
   }
   const rows = r.rows.map(row => `<tr><td>${day(row.date)}</td><td>${money(row.total)}</td>` +
     `<td>${money(row.principal)}</td><td>${money(row.interest)}</td><td>${money(Math.max(row.balance, 0))}</td></tr>`);
@@ -133,10 +295,20 @@ function render() {
     rows.join("") + "</table></details>");
 }
 
-document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", render));
+$("kind").addEventListener("change", () => { fillProducts(); applyProduct(); render(); });
+$("product").addEventListener("change", () => { applyProduct(); render(); });
+$("down").addEventListener("change", () => { syncRate(); render(); });
+$("months").addEventListener("input", () => {
+  if (!$("monthsRange").hidden) $("monthsRange").value = number("months");
+  syncRate();
+});
+$("amount").addEventListener("input", () => { if (!$("amountRange").hidden) $("amountRange").value = number("amount"); });
+$("amountRange").addEventListener("input", () => { $("amount").value = group($("amountRange").value); render(); });
+$("monthsRange").addEventListener("input", () => { $("months").value = $("monthsRange").value; syncRate(); render(); });
+document.querySelectorAll("input:not([type=range]), #method").forEach(el => el.addEventListener("input", render));
 for (const id of ["amount", "insurance"]) {  // 10000000 -> 10 000 000
-  const el = document.getElementById(id);
-  el.addEventListener("blur", () => { const v = number(id); if (v) el.value = Math.round(v).toLocaleString("ru-RU").replace(/\u00a0/g, " "); });
+  const el = $(id);
+  el.addEventListener("blur", () => { const v = number(id); if (v) el.value = group(v); });
 }
 </script>
 </body>
