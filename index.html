@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kredit kalkulyatori</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="hisob.js"></script>
-<script src="mahsulot.js"></script>
-<script src="mahsulotlar.js"></script>
+<script src="hisob.js?v=e3320f8e3f"></script>
+<script src="mahsulot.js?v=fc6b53d9c2"></script>
+<script src="mahsulotlar.js?v=6c718d1669"></script>
 <style>
   :root {
     --bg: var(--tg-theme-bg-color, #ffffff);
@@ -152,8 +152,9 @@ const UZ = {
 };
 
 const tg = window.Telegram && window.Telegram.WebApp;
-const code = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) ||
-             new URLSearchParams(location.search).get("lang") || "uz";
+// Til: bot tanlangan tilni manzilda beradi (?lang=uz). U bo'lmasa Telegram ilovasining tili.
+const code = new URLSearchParams(location.search).get("lang") ||
+             (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || "uz";
 const lang = code.startsWith("ru") ? "ru" : "uz";
 const t = (key, ...args) => {
   let text = TEXT[lang][key] !== undefined ? TEXT[lang][key] : UZ[key];
