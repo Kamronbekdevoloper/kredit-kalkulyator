@@ -23,6 +23,45 @@
     return values.length > 1 || values[0] > 0 ? values : [];
   }
 
-  const api = { rateFor, downOptions };
+  // Shu muddat jadvalning qaysi qatorlariga tushadi (muddat kiritilmasa: hamma qator). Jadvalda yo'q bo'lsa: [].
+  function termRows(product, months) {
+    if (!months) return product.foiz;
+    const longer = product.foiz.filter(([m]) => term(m) >= months);
+    if (!longer.length) return [];
+    const shortest = Math.min(...longer.map(([m]) => term(m)));
+    return longer.filter(([m]) => term(m) === shortest);
+  }
+
+  // Saralash qiymati. null: noma'lum, ro'yxat oxirida turadi (taxmin qilinmaydi).
+  // "foiz": shu muddatga eng past foiz (eng katta boshlang'ich to'lov bilan bo'lishi mumkin).
+  function sortValue(product, sort, months) {
+    if (sort === "summa") return product.summa || null;
+    if (sort === "muddat") return product.muddat || null;
+    if (sort === "boshlangich") return typeof product.boshlangich === "number" ? product.boshlangich : null;
+    const rows = termRows(product, months);
+    return rows.length ? Math.min(...rows.map(([, , rate]) => rate)) : null;
+  }
+
+  // Kiritilgan summa va muddatni beradimi. Chegarasi yozilmagan bo'lsa: yo'q (taxmin qilinmaydi).
+  // Foiz jadvali bo'lsa, u shu muddatni ham qamrashi kerak; jadvali yo'q (foizi o'qilmagan) mahsulot
+  // muddat bo'yicha chiqarilmaydi, ro'yxatda "foiz ?" bo'lib turadi.
+  function suits(product, amount, months) {
+    return (!amount || (product.summa > 0 && amount <= product.summa)) &&
+           (!months || (product.muddat > 0 && months <= product.muddat &&
+                        (!product.foiz.length || termRows(product, months).length > 0)));
+  }
+
+  // Ro'yxat: saralangan, teng bo'lsa avvalgi tartib. fit bo'lsa, faqat suits() dagilar va keep (tanlangan mahsulot
+  // ro'yxatdan tushib qolmasin).
+  function arrange(products, { sort = "foiz", months = 0, amount = 0, fit = false, keep = null } = {}) {
+    const up = sort === "foiz" || sort === "boshlangich";
+    return products
+      .filter(p => !fit || p === keep || suits(p, amount, months))
+      .map((p, i) => ({ p, i, v: sortValue(p, sort, months) }))
+      .sort((a, b) => (a.v === null) - (b.v === null) || (a.v === null ? 0 : up ? a.v - b.v : b.v - a.v) || a.i - b.i)
+      .map(x => x.p);
+  }
+
+  const api = { rateFor, downOptions, termRows, sortValue, suits, arrange };
   if (typeof module !== "undefined") module.exports = api; else root.Mahsulot = api;
 })(this);

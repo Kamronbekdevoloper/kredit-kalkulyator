@@ -6,7 +6,7 @@
 <title>Kredit kalkulyatori</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="hisob.js?v=e3320f8e3f"></script>
-<script src="mahsulot.js?v=fc6b53d9c2"></script>
+<script src="mahsulot.js?v=9c2fca2f3c"></script>
 <script src="mahsulotlar.js?v=6c718d1669"></script>
 <style>
   :root {
@@ -26,6 +26,8 @@
   input, select { width: 100%; padding: 12px; font-size: 17px; border: 0; border-radius: 10px;
                   background: var(--card); color: var(--text); }
   input[type=range] { padding: 0; margin: 10px 0 0; background: none; accent-color: var(--accent); }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 15px; margin: 10px 0 0; }
+  .check input { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
   .row { display: flex; gap: 10px; }
   .row > div { flex: 1; }
   .hint { color: var(--hint); font-size: 13px; margin: 4px 0 0; }
@@ -54,8 +56,12 @@
 <label for="kind" data-t="kind">Kredit turi (ixtiyoriy)</label>
 <select id="kind"><option value="" data-t="kindAny">Tanlanmagan: o'zim kiritaman</option></select>
 <div id="productBox" hidden>
+  <label for="sort" data-t="sort">Saralash</label>
+  <select id="sort"></select>
+  <label class="check"><input type="checkbox" id="fit"><span data-t="fit">Faqat summam va muddatimga mos</span></label>
   <label for="product" data-t="product">Bank va mahsulot</label>
   <select id="product"><option value="" data-t="own">O'zim kiritaman</option></select>
+  <p class="hint" id="listHint"></p>
   <div id="info" class="info" hidden></div>
 </div>
 
@@ -121,6 +127,17 @@ const TEXT = {
     downNone: "не требуется", downAtLeast: "от {}%",
     price: "При взносе {}% цена покупки {}: из них {} платите сами.",
     grace: "Льготный период в расчёте не учтён.", rateUnknown: "ставка ?",
+    sort: "Сортировка", fit: "Только подходящие под мою сумму и срок",
+    sortRate: "Самая низкая ставка", sortAmount: "Самая большая сумма", sortTerm: "Самый долгий срок",
+    sortDown: "Самый маленький взнос", upTo: "до {}", mln: "млн сум", bln: "млрд сум",
+    amountUnknown: "сумма ?", termUnknown: "срок ?", downShort: "взнос {}%", downZero: "без взноса",
+    downUnknown: "взнос ?", rateNoTerm: "на этот срок нет",
+    sortRateAny: "По самой низкой ставке. Если введёте срок, список отсортируется по ставке на этот срок.",
+    sortRateTerm: "Ставка на срок {} мес.",
+    cheap: "Низкая ставка не всегда значит дешёвый кредит: узнайте также о комиссиях и страховке.",
+    fitCount: "Подходят: {} из {}.", fitEmpty: "Чтобы увидеть подходящие продукты, введите сумму или срок.",
+    fitUnknown: "Не показаны продукты, у которых не указан предел суммы или срока: {}.",
+    unknownLast: "Продукты без этих данных в конце списка.",
     years: n => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "года" : "лет"),  // "до 1 года", "не больше 5 лет"
     monthsN: n => n + " мес.",
   },
@@ -148,6 +165,16 @@ const UZ = {
   downNone: "talab etilmaydi", downAtLeast: "kamida {}%",
   price: "Boshlang'ich to'lov {}% bo'lsa, xarid narxi {}: shundan {}ni o'zingiz to'laysiz.",
   grace: "Imtiyozli davr hisobga olinmagan.", rateUnknown: "foiz ?",
+  sortRate: "Foizi eng past", sortAmount: "Summasi eng katta", sortTerm: "Muddati eng uzun",
+  sortDown: "Boshlang'ich to'lovi eng kam", upTo: "{}gacha", mln: "mln so'm", bln: "mlrd so'm",
+  amountUnknown: "summa ?", termUnknown: "muddat ?", downShort: "boshlang'ich {}%", downZero: "boshlang'ich to'lovsiz",
+  downUnknown: "boshlang'ich ?", rateNoTerm: "bu muddatga yo'q",
+  sortRateAny: "Eng past foizi bo'yicha. Muddatni kiritsangiz, shu muddatdagi foiz bo'yicha saralanadi.",
+  sortRateTerm: "Foiz {} oy uchun.",
+  cheap: "Foizi past kredit har doim ham arzon emas: komissiya va sug'urtani ham so'rang.",
+  fitCount: "Mos: {} ta, jami {}.", fitEmpty: "Mos mahsulotlarni ko'rish uchun summa yoki muddatni kiriting.",
+  fitUnknown: "Summa yoki muddat chegarasi yozilmagan {} ta mahsulot ko'rsatilmadi.",
+  unknownLast: "Ma'lumoti yozilmaganlari ro'yxat oxirida.",
   years: n => n + " yil", monthsN: n => n + " oy",
 };
 
@@ -172,6 +199,8 @@ const money = v => group(v) + " " + t("currency");
 const day = d => d.toISOString().slice(0, 10).split("-").reverse().join(".");
 const percentText = v => String(v).replace(".", ",");
 const termText = m => (m % 12 === 0 ? t("years")(m / 12) : t("monthsN")(m));
+const compact = v => (v >= 1e9 ? percentText(+(v / 1e9).toFixed(3)) + " " + t("bln")
+                    : v >= 1e6 ? percentText(+(v / 1e6).toFixed(3)) + " " + t("mln") : money(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // Bank mahsulotlari (ixtiyoriy): tur, keyin mahsulot. Tanlanmasa kalkulyator avvalgidek erkin.
@@ -183,20 +212,60 @@ for (const [key, name] of DATA.turlar) {
 }
 const selected = () => byId.get($("product").value) || null;
 
-function rateRange(p) {
+const kindProducts = () => DATA.mahsulotlar.filter(p => p.tur === $("kind").value);
+
+// Saralash: boshlang'ich to'lov bo'yicha faqat u bor turlarda (ipoteka, avto).
+const SORTS = [["foiz", t("sortRate")], ["summa", t("sortAmount")], ["muddat", t("sortTerm")],
+               ["boshlangich", t("sortDown")]];
+function fillSorts() {
+  const select = $("sort"), was = select.value, products = kindProducts();
+  const sorts = SORTS.filter(([key]) => key !== "boshlangich" || products.some(p => p.boshlangich > 0));
+  select.replaceChildren(...sorts.map(([key, name]) => new Option(name, key)));
+  select.value = sorts.some(([key]) => key === was) ? was : "foiz";
+}
+
+// Foiz siz kiritgan muddat uchun (kiritilmasa: jadvaldagi hammasi), boshlang'ich to'lovga qarab oraliq bo'lishi mumkin.
+function rateText(p, months) {
   if (!p.foiz.length) return t("rateUnknown");
-  const rates = p.foiz.map(([, , r]) => r);
+  const rows = Mahsulot.termRows(p, months);
+  if (!rows.length) return t("rateNoTerm");
+  const rates = rows.map(([, , r]) => r);
   const low = Math.min(...rates), high = Math.max(...rates);
   return (low === high ? "" : percentText(low) + "–") + percentText(high) + "%";
 }
 
+// Yorliq saralangan qiymatdan boshlanadi: "18–24% · Bank — Mahsulot", "500 mln so'mgacha · Bank — Mahsulot · 18%".
+function productLabel(p, sort, months) {
+  const name = `${p.bank} — ${p.nom}`, rate = rateText(p, months), b = p.boshlangich;
+  const first = sort === "summa" ? (p.summa ? t("upTo", compact(p.summa)) : t("amountUnknown"))
+    : sort === "muddat" ? (p.muddat ? t("upTo", termText(p.muddat)) : t("termUnknown"))
+    : sort === "boshlangich" ? (typeof b !== "number" ? t("downUnknown") : b ? t("downShort", percentText(b)) : t("downZero"))
+    : null;
+  return first ? `${first} · ${name} · ${rate}` : `${rate} · ${name}`;
+}
+
+// Ro'yxat summa va muddat o'zgarsa ham yangilanadi; tanlangan mahsulot tanlangancha qoladi.
 function fillProducts() {
-  const select = $("product");
+  const select = $("product"), current = selected(), products = kindProducts();
+  const sort = $("sort").value || "foiz", fit = $("fit").checked;
+  const months = Math.round(number("months")), amount = number("amount");
+  const list = Mahsulot.arrange(products, { sort, months, amount, fit, keep: current });
   select.length = 1;  // "O'zim kiritaman" qoladi
-  for (const p of DATA.mahsulotlar.filter(p => p.tur === $("kind").value)) {
-    select.add(new Option(`${p.bank} — ${p.nom} — ${rateRange(p)}`, String(p.id)));
-  }
+  for (const p of list) select.add(new Option(productLabel(p, sort, months), String(p.id)));
+  select.value = current && list.includes(current) ? String(current.id) : "";
   $("productBox").hidden = !$("kind").value;
+
+  const notes = [];
+  if (fit && !amount && !months) notes.push(t("fitEmpty"));
+  else if (fit) {
+    notes.push(t("fitCount", products.filter(p => Mahsulot.suits(p, amount, months)).length, products.length));
+    const unknown = products.filter(p => (amount && !(p.summa > 0)) || (months && !(p.muddat > 0))).length;
+    if (unknown) notes.push(t("fitUnknown", unknown));
+  }
+  if (sort === "foiz") notes.push(months ? t("sortRateTerm", months) : t("sortRateAny"));
+  if (list.some(p => Mahsulot.sortValue(p, sort, months) === null)) notes.push(t("unknownLast"));
+  if (sort === "foiz") notes.push(t("cheap"));
+  $("listHint").textContent = notes.join(" ");
 }
 
 function showInfo(p) {
@@ -296,17 +365,27 @@ function render() {
     rows.join("") + "</table></details>");
 }
 
-$("kind").addEventListener("change", () => { fillProducts(); applyProduct(); render(); });
-$("product").addEventListener("change", () => { applyProduct(); render(); });
+$("kind").addEventListener("change", () => { fillSorts(); fillProducts(); applyProduct(); render(); });
+$("product").addEventListener("change", () => { applyProduct(); fillProducts(); render(); });  // muddat o'zgarishi mumkin
+$("sort").addEventListener("change", fillProducts);
+$("fit").addEventListener("change", fillProducts);
 $("down").addEventListener("change", () => { syncRate(); render(); });
 $("months").addEventListener("input", () => {
   if (!$("monthsRange").hidden) $("monthsRange").value = number("months");
   syncRate();
+  fillProducts();
 });
-$("amount").addEventListener("input", () => { if (!$("amountRange").hidden) $("amountRange").value = number("amount"); });
-$("amountRange").addEventListener("input", () => { $("amount").value = group($("amountRange").value); render(); });
-$("monthsRange").addEventListener("input", () => { $("months").value = $("monthsRange").value; syncRate(); render(); });
-document.querySelectorAll("input:not([type=range]), #method").forEach(el => el.addEventListener("input", render));
+$("amount").addEventListener("input", () => {
+  if (!$("amountRange").hidden) $("amountRange").value = number("amount");
+  fillProducts();
+});
+$("amountRange").addEventListener("input", () => { $("amount").value = group($("amountRange").value); fillProducts(); render(); });
+$("monthsRange").addEventListener("input", () => {
+  $("months").value = $("monthsRange").value;
+  syncRate(); fillProducts(); render();
+});
+document.querySelectorAll("input:not([type=range]):not([type=checkbox]), #method")
+  .forEach(el => el.addEventListener("input", render));
 for (const id of ["amount", "insurance"]) {  // 10000000 -> 10 000 000
   const el = $(id);
   el.addEventListener("blur", () => { const v = number(id); if (v) el.value = group(v); });
